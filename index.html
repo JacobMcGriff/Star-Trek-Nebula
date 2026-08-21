@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Q2 Systems Audit Report (Master File)</title>
+    <style>
+     
+        STEALTH MODE ENGAGED.
+        All UI styling is disabled. Text will render as standard black on white.
+        
+        body { background-color: #000000; font-family: 'Courier New', Courier, monospace; color: #C0C0C0; padding: 10px; }
+        #game-container { max-width: 800px; margin: 20px auto; padding: 25px; background-color: #08080C; border: 3px solid #336699; border-radius: 8px; }
+        .game-title { font-size: 1.8em; font-weight: bold; text-align: center; color: #66CCFF; margin-bottom: 25px; border-bottom: 3px double #336699; padding-bottom: 15px; }
+        .section-heading { font-size: 1.1em; font-weight: bold; color: #FFCC66; border-bottom: 1px solid #336699; margin-bottom: 10px; margin-top: 25px; padding-bottom: 5px; text-transform: uppercase; }
+        #room-description { margin-bottom: 20px; line-height: 1.6; color: #E0E0E0; min-height: 80px; }
+        #message-area { margin-bottom: 20px; font-style: italic; color: #00FFCC; min-height: 40px; background-color: #05070A; padding: 12px; border-left: 4px solid #FFCC66; }
+        .info-label { font-size: 0.9em; color: #FFCC66; margin-bottom: 8px; font-weight: bold; text-transform: uppercase; }
+        #room-objects-container, #verb-bar, #inventory-bar { display: flex; flex-wrap: wrap; gap: 10px; padding-bottom: 15px; border-bottom: 1px dashed #224466; margin-bottom: 15px; }
+        .game-button { background-color: #112233; color: #66CCFF; border: 2px solid #336699; padding: 8px 16px; font-family: 'Courier New', Courier, monospace; cursor: pointer; }
+        .verb-button.active-verb { background-color: #FFCC66; color: #000000; font-weight: bold; }
+        .game-button.active-item { background-color: #FF9900; color: #000000; }
+    
+#room-image-container {
+    width: 768px;
+    height: 512px;
+    margin: 0 auto 25px auto;
+    overflow: hidden;
+    border: 3px solid #336699;
+    background-color: #000000;
+}
+
+#room-image {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}   
+ </style>
+</head>
+<body>
+<div id="game-container">
+    <div class="game-title">Q2 SYSTEMS AUDIT REPORT (LOG: TOS-MASTER)</div>
+
+    <div id="room-image-container">
+        <img id="room-image" src="" alt="Current Room">
+    </div>
+    
+    <div class="section-heading">Current Directory</div>    <div id="room-description"></div>
+    
+    <div class="section-heading">System Output</div>
+    <div id="message-area"></div>
+    
+    <div class="info-label">Available Nodes</div>
+    <div id="room-objects-container"></div>
+    
+    <div id="interaction-bar">
+        <div class="info-label">Command Execution</div>
+        <div id="verb-bar"></div>
+    </div>
+    
+    <div id="inventory-container">
+        <div class="info-label">Local Data Cache</div>
+        <div id="inventory-bar"></div>
+    </div>
+</div>
+<script>
+    let currentRoom = 'quarters';
+    let activeVerb = null;
+    let itemToUse = null;
+    let inventory = [];
+    let dialogueMode = null; 
+
+    const ROOM_IMAGES = {
+        quarters: 'images/Starfleet Bedroom.jpg',
+	corridor: 'images/Corridor.jpg'
+    };
+
+    const VERBS = { LOOK_AT: 'Look At', PICK_UP: 'Pick Up', USE: 'Use', TALK_TO: 'Talk To', GIVE: 'Give', WALK_TO: 'Go To' };
+
+    let worldState = {
+        // ACT 1 STATES
+        tricorder_taken: false,
+        residue_scanned: false,
+        spock_spoken: false,
+        mccoy_helped: false,
+        has_dampener: false,
+        lab_unlocked: false,
+        probe_scanned: false,
+        has_probe_data: false,
+        kirk_briefed: false,
+        has_authorization: false,
+        scotty_authorized: false,
+        // ACT 2 STATES
+        phaser_on_stun: true,
+        rock_scanned: false,
+        cave_cleared: false,
+        crystal_found: false,
+        has_power_crystal: false,
+        temple_open: false,
+        // ACT 3 STATES
+        relay_fused: false,
+        power_restored: false,
+        archives_scanned: false,
+        ai_activated: false,
+        ai_appeased: false,
+        game_completed: false
+    };
+
+    const world = {
+        rooms: {
+            // === ACT 1 ROOMS ===
+            quarters: {
+                description: () => {
+                    let desc = "Your standard-issue junior officer's quarters on Deck 5. The walls are a sterile, soothing gray, broken only by the brightly colored Starfleet-issue bedding. A yellow alert light is softly pulsing above the door, casting long shadows. You hear the faint, comforting thrum of the ship's impulse engines through the deck plating.";
+                    if (!worldState.tricorder_taken) desc += " Your Science Tricorder sits on the small desk.";
+                    return desc;
+                },
+                getObjects: () => {
+                    let objs = [{ id: 'Door_Corridor', name: 'Door to Corridor' }];
+                    if (!worldState.tricorder_taken) objs.push({ id: 'Science Tricorder', name: 'Science Tricorder' });
+                    return objs;
+                }
+            },
+            corridor: {
+                description: () => {
+                    let desc = "The gently curving corridor of Deck 5. The bright red doors of turbolifts and crew quarters punctuate the pale walls. Crewmen in gold, blue, and red tunics hurry past, their faces tense. ";
+                    if (!worldState.residue_scanned) desc += "There is a strange, faintly glowing metallic residue smeared on the bulkhead near the turbolift doors.";
+                    return desc;
+                },
+                getObjects: () => {
+                    let objs = [{ id: 'Door_Quarters', name: 'Your Quarters' }, { id: 'Turbolift', name: 'Turbolift' }];
+                    if (!worldState.residue_scanned) objs.push({ id: 'Residue', name: 'Strange Residue' });
+                    return objs;
+                }
+            },
+            turbolift_car: {
+                description: () => "Inside the Turbolift. The cylindrical car is bright and humming with energy. The vertical handles line the walls, and the voice-activated deck selection panel awaits your destination.",
+                getObjects: () => [
+                    { id: 'Dest_Bridge', name: 'Deck 1 - Bridge' },
+                    { id: 'Dest_Corridor', name: 'Deck 5 - Crew Quarters' },
+                    { id: 'Dest_Sickbay', name: 'Deck 7 - Sickbay & Labs' },
+                    { id: 'Dest_Engineering', name: 'Deck 11 - Main Engineering' },
+                    { id: 'Dest_Transporter', name: 'Deck 12 - Transporter Room' }
+                ]
+            },
+            bridge: {
+                description: () => "The nerve center of the U.S.S. Enterprise. The Bridge is a symphony of blinking lights, chiming consoles, and focused professionalism. The main viewscreen shows a massive, dark nebula. Captain Kirk sits in the command chair, intensely focused. Mr. Spock is peering into his blue-hooded science scanner at his station.",
+                getObjects: () => [{ id: 'Kirk', name: 'Captain Kirk' }, { id: 'Spock', name: 'Mr. Spock' }, { id: 'Turbolift', name: 'Turbolift Doors' }]
+            },
+            sickbay: {
+                description: () => "Sickbay is brightly lit, sterile, and smells of antiseptic. Diagnostic beds line the walls. Dr. McCoy is frantically scanning a delirious security guard strapped to a bio-bed. Medical monitors are trilling alarming, high-pitched tones.",
+                getObjects: () => [{ id: 'McCoy', name: 'Dr. McCoy' }, { id: 'Door_Lab', name: 'Science Lab (Down Hall)' }, { id: 'Turbolift', name: 'Turbolift Doors' }]
+            },
+            science_lab: {
+                description: () => {
+                    if (worldState.lab_unlocked) return "Science Lab 3. The air is cold and crackles with static electricity. In the center of the room, suspended in a containment field, is an ancient, heavily oxidized alien probe. It emits a low, unsettling hum that resonates in your teeth.";
+                    return "The door to Science Lab 3 is sealed tight with an automated quarantine lockout. A red bio-hazard light pulses above the access panel.";
+                },
+                getObjects: () => {
+                    let objs = [{ id: 'Door_Sickbay', name: 'Sickbay (Down Hall)' }];
+                    if (worldState.lab_unlocked) {
+                        objs.unshift({ id: 'Alien_Probe', name: 'Alien Probe' });
+                    } else {
+                        objs.unshift({ id: 'Lab_Door', name: 'Sealed Lab Door' });
+                    }
+                    return objs;
+                }
+            },
+            engineering: {
+                description: () => "Main Engineering. The massive, glowing red pulsing pipes of the warp core dominate the room, filling the air with a deafening thrum and intense heat. Mr. Scott is shouting orders to his engineers, trying to stabilize the power grid.",
+                getObjects: () => [{ id: 'Scotty', name: 'Mr. Scott' }, { id: 'Turbolift', name: 'Turbolift Doors' }]
+            },
+            transporter_room: {
+                description: () => "The Transporter Room. The six circular pads glow faintly under the overhead spots. The Chief is standing by the console, making final calibrations.",
+                getObjects: () => [
+                    { id: 'Transporter_Pad', name: 'Transporter Pads' }, 
+                    { id: 'Turbolift', name: 'Turbolift Doors' }
+                ]
+            },
+            // === ACT 2 ROOMS ===
+            landing_zone: {
+                description: () => "The beam-down coordinates placed you on a desolate, rocky plateau. The sky above is a swirling, bruised purple from the nebula's gases. The wind howls, kicking up coarse red dust. To the north, a massive, jagged mountain range blocks the horizon.",
+                getObjects: () => [
+                    { id: 'Spock', name: 'Mr. Spock' },
+                    { id: 'Rossi', name: 'Ensign Rossi' },
+                    { id: 'Path_North', name: 'Path to Mountains (North)' }
+                ]
+            },
+            mountain_pass: {
+                description: () => {
+                    let desc = "A narrow, treacherous pass cutting through the jagged red rocks. The wind is deafening here.";
+                    if (!worldState.cave_cleared) {
+                        desc += " A massive boulder has tumbled down from the peaks, completely blocking the path forward to a dark cave entrance.";
+                    } else {
+                        desc += " The shattered remains of a boulder litter the ground. The path forward to a dark cave is clear.";
+                    }
+                    return desc;
+                },
+                getObjects: () => {
+                    let objs = [{ id: 'Path_South', name: 'Path to Landing Zone (South)' }];
+                    if (!worldState.cave_cleared) {
+                        objs.push({ id: 'Boulder', name: 'Massive Boulder' });
+                    } else {
+                        objs.push({ id: 'Path_Cave', name: 'Enter the Cave (North)' });
+                    }
+                    return objs;
+                }
+            },
+            dark_cave: {
+                description: () => "The interior of the cave is pitch black, illuminated only by the faint ambient light from the entrance behind you and a bizarre, glowing moss clinging to the walls. The air is damp and smells of ozone. Deep inside, you can see the faint outline of a massive, artificial metallic door set directly into the stone.",
+                getObjects: () => [
+                    { id: 'Path_South_Cave', name: 'Exit Cave (South)' },
+                    { id: 'Glowing_Moss', name: 'Glowing Moss' },
+                    { id: 'Temple_Door', name: 'Metallic Door' }
+                ]
+            },
+            // === ACT 3 ROOMS ===
+            antechamber: {
+                description: () => {
+                    let desc = "The Grand Antechamber. As soon as you stepped inside, a localized tremor caused the cave outside to collapse, permanently sealing the massive metallic doors behind you. The air is stale, dry, and smells of ancient dust. Towering, geometric statues of an unknown alien species line the walls. ";
+                    if (worldState.power_restored) {
+                        desc += "Soft, ambient golden lighting illuminates the chamber. The massive Central Core Door to the north is now open.";
+                    } else {
+                        desc += "The room is pitch black save for the beams of your flashlights. To the north is a massive, sealed Central Core Door with an empty crystal receptacle. Passageways lead to the East and West wings.";
+                    }
+                    return desc;
+                },
+                getObjects: () => {
+                    let objs = [
+                        { id: 'Spock', name: 'Mr. Spock' },
+                        { id: 'Rossi', name: 'Ensign Rossi' },
+                        { id: 'Path_East', name: 'East Wing (Archives)' },
+                        { id: 'Path_West', name: 'West Wing (Conduits)' }
+                    ];
+                    if (worldState.power_restored) {
+                        objs.push({ id: 'Path_Core', name: 'Enter Central Core (North)' });
+                    } else {
+                        objs.push({ id: 'Core_Door', name: 'Sealed Core Door' });
+                        objs.push({ id: 'Receptacle', name: 'Crystal Receptacle' });
+                    }
+                    return objs;
+                }
+            },
+            archives: {
+                description: () => {
+                    let desc = "The East Wing Archives. This long, vaulted room is filled with hundreds of crystalline pillars protruding from the floor. ";
+                    if (worldState.power_restored) {
+                        desc += "The pillars are glowing with intricate, swirling holographic data streams. The room hums with the flow of ancient information.";
+                    } else {
+                        desc += "The pillars are dark and dormant. There is no power running to the system.";
+                    }
+                    return desc;
+                },
+                getObjects: () => {
+                    let objs = [{ id: 'Path_Antechamber', name: 'Back to Antechamber' }];
+                    if (worldState.power_restored) objs.push({ id: 'Holographic_Pillars', name: 'Glowing Data Pillars' });
+                    else objs.push({ id: 'Dormant_Pillars', name: 'Dormant Pillars' });
+                    return objs;
+                }
+            },
+            conduits: {
+                description: () => "The West Wing Conduits. A narrow, industrial maintenance shaft. Thick cables run along the ceiling. A primary sub-surface power relay junction panel is exposed on the wall.",
+                getObjects: () => [
+                    { id: 'Path_Antechamber', name: 'Back to Antechamber' },
+                    { id: 'Relay_Panel', name: 'Exposed Relay Panel' }
+                ]
+            },
+            central_core: {
+                description: () => {
+                    if (worldState.game_completed) return "The Central Core. The dampening field generator has powered down. The hum of the ancient machinery has faded to a gentle purr. The threat to the Enterprise is neutralized.";
+                    let desc = "The Central Core. This massive, domed chamber houses the dampening field generator—a blindingly bright pillar of energy shooting into the ceiling, tethering the Enterprise in orbit. ";
+                    if (worldState.ai_activated) desc += "Hovering in the center of the room is a towering, geometric Holographic Custodian, its synthetic eyes locked onto you.";
+                    return desc;
+                },
+                getObjects: () => {
+                    if (worldState.game_completed) return [];
+                    let objs = [{ id: 'Path_Antechamber', name: 'Back to Antechamber' }];
+                    if (worldState.ai_activated) objs.push({ id: 'Custodian_AI', name: 'Holographic Custodian' });
+                    else objs.push({ id: 'Field_Generator', name: 'Dampening Field Generator' });
+                    return objs;
+                }
+            }
+        },
+
+        interactions: {
+            // === SHARED CHARACTERS ===
+            Spock: {
+                [VERBS.LOOK_AT]: () => {
+                    if (['landing_zone', 'mountain_pass', 'dark_cave'].includes(currentRoom)) return "Mr. Spock stands impassively in the howling wind, his blue science uniform stark against the red dust. He is taking constant readings.";
+                    if (['antechamber', 'archives', 'conduits', 'central_core'].includes(currentRoom)) return "Mr. Spock is scanning the ancient glyphs on the walls. The cave-in did not seem to elevate his heart rate in the slightest.";
+                    return "Mr. Spock is peering intently into the hooded viewfinder of his science station.";
+                },
+                [VERBS.TALK_TO]: () => {
+                    if (['landing_zone', 'mountain_pass', 'dark_cave'].includes(currentRoom)) {
+                        if (worldState.temple_open) return "'Fascinating, Lieutenant. The door mechanism responds to the raw energy of the crystal. We should proceed inside with caution.'";
+                        if (worldState.cave_cleared) return "'The path is clear, Lieutenant. The energy signature from the probe appears to originate from within that cave structure.'";
+                        startDialogue("Spock lowers his tricorder. 'The atmospheric interference is severe, Lieutenant. I am unable to contact the Enterprise. The energy signature we are tracking is located somewhere to the north, within that mountain range.'", [
+                            { label: "[Analyze] Mr. Spock, any idea what kind of civilization built that probe?", action: () => "'Unknown, Lieutenant. The metallurgical composition predates any known Federation records by several millennia. It is highly irregular.'" },
+                            { label: "[Action] Let's head north.", action: () => "'Logical. You take point, Lieutenant. Ensign Rossi and I will cover you.'" }
+                        ]);
+                        return null;
+                    } else if (['antechamber', 'archives', 'conduits', 'central_core'].includes(currentRoom)) {
+                        if (worldState.power_restored && !worldState.archives_scanned) return "'Lieutenant, with the power restored, I strongly advise we examine the data in the East Wing Archives before we enter the Central Core. We are flying blind into a technologically superior facility.'";
+                        if (worldState.archives_scanned) return "'The data you extracted confirms my hypothesis, Lieutenant. This species valued cold, mathematical logic above all else. Emotion was considered a hostile threat. Keep that in mind.'";
+                        return "'Lieutenant, the cave-in has trapped us. Our only logical course of action is to press forward. However, the Central Core door lacks power, and my tricorder detects a severed connection in the West Wing.'";
+                    } else {
+                        if (worldState.spock_spoken) return "'Logic dictates you should be analyzing the probe, Lieutenant. Please proceed to the Science Lab.'";
+                        worldState.spock_spoken = true;
+                        return "Spock straightens up and turns to you, hands clasped behind his back. 'Lieutenant. The probe we recovered is emitting a high-frequency sub-etha radiation. It has caused severe neural distress in the security guard who recovered it, and caused an automated quarantine lock on Science Lab 3. Dr. McCoy may require assistance before you can access the lab.'";
+                    }
+                }
+            },
+            Rossi: {
+                [VERBS.LOOK_AT]: () => {
+                    if (['antechamber', 'archives', 'conduits', 'central_core'].includes(currentRoom)) return "Ensign Rossi is aiming his phaser at the shadows. He looks terrified but is holding his ground.";
+                    return "Ensign Rossi, a young redshirt. He is gripping his phaser tightly, nervously scanning the rocky ridges.";
+                },
+                [VERBS.TALK_TO]: () => {
+                    if (['antechamber', 'archives', 'conduits', 'central_core'].includes(currentRoom)) {
+                        if (worldState.power_restored) return "'Lights are on. That's a good sign, right, Sir?'";
+                        return "'Sir, I can't blast us out of here. That rock is too thick. We have to find another way out.'";
+                    }
+                    if (!worldState.cave_cleared) return "'I don't like the look of those rocks, Lieutenant. Good place for an ambush.'";
+                    return "'I'll watch our six, Sir. This place gives me the creeps.'";
+                }
+            },
+
+            // === ACT 1 INTERACTIONS ===
+            Door_Corridor: { [VERBS.WALK_TO]: () => goRoom('corridor') },
+            Door_Quarters: { [VERBS.WALK_TO]: () => goRoom('quarters') },
+            Door_Sickbay: { [VERBS.WALK_TO]: () => goRoom('sickbay') },
+            Door_Lab: { [VERBS.WALK_TO]: () => goRoom('science_lab') },
+            Turbolift: { [VERBS.WALK_TO]: () => goRoom('turbolift_car') },
+            Dest_Bridge: { [VERBS.USE]: () => goRoom('bridge'), [VERBS.WALK_TO]: () => goRoom('bridge') },
+            Dest_Corridor: { [VERBS.USE]: () => goRoom('corridor'), [VERBS.WALK_TO]: () => goRoom('corridor') },
+            Dest_Sickbay: { [VERBS.USE]: () => goRoom('sickbay'), [VERBS.WALK_TO]: () => goRoom('sickbay') },
+            Dest_Engineering: { [VERBS.USE]: () => goRoom('engineering'), [VERBS.WALK_TO]: () => goRoom('engineering') },
+            Dest_Transporter: { [VERBS.USE]: () => goRoom('transporter_room'), [VERBS.WALK_TO]: () => goRoom('transporter_room') },
+            
+            Kirk: {
+                [VERBS.LOOK_AT]: "Captain James T. Kirk. He sits slightly forward in his chair, exuding confidence and impatience in equal measure.",
+                [VERBS.TALK_TO]: () => {
+                    if (worldState.has_authorization) return "'Get down to the Transporter Room, Lieutenant. We need answers from that planet.'";
+                    startDialogue("Kirk turns toward you. 'Lieutenant. Spock tells me you're our best Xeno-archaeologist. An hour ago, we beamed an ancient probe aboard, and now it's radiating an energy field that's locking us out of the main computer. Have you analyzed it yet?'", [
+                        { label: "[Professional] Not yet, Captain. I am proceeding to the Science Lab now.", action: () => "'Then don't waste time talking to me. Get down there, figure out what it is, and report back. Dismissed.'" },
+                        { label: "[Questioning] Captain, what is our current tactical situation?", action: () => "Kirk frowns. 'We are dead in the water in front of an uncharted nebula. Until you crack that probe's code, we have no deflectors and no warp drive. Now, get to it.'" }
+                    ]);
+                    return null;
+                },
+                [VERBS.GIVE]: (item) => {
+                    if (item === 'Encrypted Probe Data') {
+                        worldState.kirk_briefed = true;
+                        worldState.has_authorization = true;
+                        inventory.splice(inventory.indexOf('Encrypted Probe Data'), 1);
+                        addToInventory('Command Authorization');
+                        return "Kirk takes the data pad and hands it to Spock. 'Good work, Lieutenant.' Spock analyzes it quickly. 'Captain, these are transmission coordinates. The probe is attempting to contact its point of origin inside the nebula.' Kirk stands up. 'Then that's where we're going. Lieutenant, take this Command Authorization to Scotty in Engineering. Tell him to divert all remaining auxiliary power to the Transporter Room. You're going on an Away Mission.' (Received: Command Authorization)";
+                    }
+                    return "'I don't need that, Lieutenant. I need answers about that probe.'";
+                }
+            },
+            McCoy: {
+                [VERBS.LOOK_AT]: "Dr. McCoy is waving a medical scanner over a thrashing security guard. He looks highly agitated.",
+                [VERBS.TALK_TO]: () => {
+                    if (worldState.has_dampener) return "'Just use the dampener to get into the lab and turn that infernal machine off, Lieutenant! I have patients to treat!'";
+                    startDialogue("McCoy snaps at you as you approach. 'Not now, Lieutenant! Whatever radiation that probe is giving off is frying this poor man's neural pathways! I can't synthesize a counter-agent without knowing what specific isotope rubbed off on him during transport, and the quarantine lockdown won't let me into the lab to check!'", [
+                        { label: "[Calm] Doctor, I found some strange metallic residue in the corridor. Could it be from the probe?", action: () => {
+                            if (worldState.residue_scanned) return "McCoy's eyes widen. 'You scanned residue in the corridor? Give me the readings, man, quickly!'";
+                            return "McCoy scowls. 'Well, don't just tell me about it! Scan it and bring me the data! I'm a doctor, not a mind reader!'";
+                        }},
+                        { label: "[Leave] I will let you work, Doctor.", action: () => "'Dammit, I don't need quiet, I need answers!'" }
+                    ]);
+                    return null;
+                },
+                [VERBS.GIVE]: (item) => {
+                    if (item === 'Residue Scan Data') {
+                        worldState.mccoy_helped = true;
+                        worldState.has_dampener = true;
+                        inventory.splice(inventory.indexOf('Residue Scan Data'), 1);
+                        addToInventory('Bio-Dampener Device');
+                        return "McCoy grabs the tricorder. 'Yes... yes, this is it! A localized heavy-metal isotope!' He quickly presses a few buttons on a wall replicator and hands you a small, flat metallic disc. 'This is a Bio-Dampener. It will mask your neural signature from the probe's radiation. With this, the lab's quarantine sensors will let you inside. Now go!' (Received: Bio-Dampener Device)";
+                    }
+                    return "'I don't have time for this, Lieutenant! I need a molecular breakdown of that radiation!'";
+                }
+            },
+            Scotty: {
+                [VERBS.LOOK_AT]: "Chief Engineer Montgomery Scott is wiping grease from his hands with a rag, scowling at a diagnostic panel.",
+                [VERBS.TALK_TO]: () => {
+                    if (worldState.scotty_authorized) return "'The transporter is powered up and ready for ye, lass/lad. Be careful down there.'";
+                    return "Scotty sighs heavily. 'Lieutenant, the bairns are crying! That probe has drained 80% of our warp reserves. I'm having to bypass the main relays just to keep life support humming.'";
+                },
+                [VERBS.GIVE]: (item) => {
+                    if (item === 'Command Authorization') {
+                        worldState.scotty_authorized = true;
+                        inventory.splice(inventory.indexOf('Command Authorization'), 1);
+                        return "Scotty takes the authorization padd and reads it. 'Divert all remaining power to the Transporter Room? The Captain is mad! If I do this, we'll have barely enough power to keep the lights on.' He sighs, shaking his head. 'But orders are orders. I'll patch it through. The Transporter Room is fully powered, Lieutenant. Good luck.'";
+                    }
+                    return "'I canna use that to fix a warp drive, Lieutenant.'";
+                }
+            },
+            Residue: {
+                [VERBS.LOOK_AT]: "A greasy, glowing metallic smear on the bulkhead. It smells faintly of ozone.",
+                [VERBS.USE]: (item) => {
+                    if (item === 'Science Tricorder') {
+                        worldState.residue_scanned = true;
+                        addToInventory('Residue Scan Data');
+                        return "You run the Tricorder over the smear. It chirps rapidly, isolating a complex heavy-metal isotope signature. The data is saved to your device. (Received: Residue Scan Data)";
+                    }
+                    return "You shouldn't touch it with your bare hands. It needs to be scanned.";
+                }
+            },
+            Lab_Door: {
+                [VERBS.LOOK_AT]: "The heavy double doors are sealed. A red light pulses, indicating a quarantine lockdown.",
+                [VERBS.USE]: (item) => {
+                    if (item === 'Bio-Dampener Device') {
+                        worldState.lab_unlocked = true;
+                        return "You attach Dr. McCoy's Bio-Dampener to your tunic. The quarantine sensors on the door scan you, fail to detect a vulnerable neural signature, and the heavy red doors hiss open!";
+                    }
+                    return "The door chimes a harsh denial tone. The quarantine protocol prevents entry to anyone vulnerable to the radiation.";
+                }
+            },
+            Alien_Probe: {
+                [VERBS.LOOK_AT]: "The probe is roughly cylindrical, covered in pitted, ancient alien glyphs. It hovers in the containment field, vibrating with a sinister energy.",
+                [VERBS.USE]: (item) => {
+                    if (item === 'Science Tricorder') {
+                        worldState.probe_scanned = true;
+                        worldState.has_probe_data = true;
+                        addToInventory('Encrypted Probe Data');
+                        return "You adjust your Tricorder to compensate for the radiation and initiate a deep systems scan of the probe. After a few tense moments, the Tricorder breaks the outer encryption shell. You download a massive, encrypted data packet containing the probe's transmission history! You should take this straight to the Captain. (Received: Encrypted Probe Data)";
+                    }
+                    return "You can't interact with it manually due to the containment field. You need to scan it.";
+                }
+            },
+            Transporter_Pad: {
+                [VERBS.LOOK_AT]: "The glowing pads that will beam you into the unknown.",
+                [VERBS.USE]: () => {
+                    if (!worldState.scotty_authorized) {
+                        return "The transporter chief shakes his head. 'Sorry, Lieutenant. The main power grid is down. I can't energize the pads without Chief Engineer Scott routing auxiliary power to us.'";
+                    }
+                    // SEAMLESS TRANSITION TO ACT 2
+                    inventory = ['Science Tricorder', 'Type-2 Phaser'];
+                    currentRoom = 'landing_zone';
+                    worldState.phaser_on_stun = true;
+                    drawInventory();
+                    drawRoom();
+                    return "SUCCESS: You step onto the center transporter pad. Captain Kirk's voice comes over the comms: 'Good work, Lieutenant. We have the coordinates. Mr. Spock and a security detail will meet you on the surface. Energize.' The familiar, high-pitched hum of the transporter fills your ears as you dissolve into a column of shimmering golden light...\n\n*** ACT 2 BEGINS ***\n\n(You materialize on the alien surface. Your inventory has been updated with surface-ops equipment.)";
+                }
+            },
+
+            // === ACT 2 INTERACTIONS ===
+            Path_North: { [VERBS.WALK_TO]: () => goRoom('mountain_pass') },
+            Path_South: { [VERBS.WALK_TO]: () => goRoom('landing_zone') },
+            Path_South_Cave: { [VERBS.WALK_TO]: () => goRoom('mountain_pass') },
+            Path_Cave: { [VERBS.WALK_TO]: () => goRoom('dark_cave') },
+
+            Boulder: {
+                [VERBS.LOOK_AT]: "A massive, heavy rock formation blocking the narrow pass. It looks incredibly dense.",
+                [VERBS.USE]: (item) => {
+                    if (item === 'Science Tricorder') {
+                        worldState.rock_scanned = true;
+                        return "You scan the boulder. The structural integrity is high, but you detect a fault line of brittle limestone running right through its center.";
+                    }
+                    if (item === 'Type-2 Phaser') {
+                        if (worldState.phaser_on_stun) {
+                            return "You fire your phaser on stun. The blue beam harmlessly splashes against the rock.";
+                        } else {
+                            if (!worldState.rock_scanned) return "You fire your phaser on maximum heat at the boulder. The rock glows red-hot, but the sheer mass absorbs the energy without breaking. You need to know exactly where to shoot.";
+                            worldState.cave_cleared = true;
+                            drawRoom();
+                            return "Using the structural fault line data from your tricorder, you aim your phaser at the exact center of the rock. The high-yield heat beam hits the fault! The trapped moisture inside instantly vaporizes, and the boulder shatters into a thousand pieces with a deafening crack! The path is clear.";
+                        }
+                    }
+                    return "You can't move it with your bare hands.";
+                }
+            },
+            Glowing_Moss: {
+                [VERBS.LOOK_AT]: "The moss clings to the damp cave walls, pulsing with a faint, bioluminescent green light.",
+                [VERBS.USE]: (item) => {
+                    if (item === 'Science Tricorder') {
+                        worldState.crystal_found = true;
+                        return "You run a deep scan on the moss. Interestingly, it isn't bioluminescent—it is actually feeding off of a highly concentrated energy source buried in the dirt beneath it!";
+                    }
+                    return "It's just moss. Touching it might not be wise.";
+                },
+                [VERBS.PICK_UP]: () => {
+                    if (worldState.crystal_found && !worldState.has_power_crystal) {
+                        worldState.has_power_crystal = true;
+                        addToInventory('Raw Energy Crystal');
+                        return "You dig through the glowing moss and dirt. Your hands brush against something hard and warm. You pull out a jagged, humming, raw energy crystal!";
+                    }
+                    return "You scrape some moss off the wall, but it immediately stops glowing and turns to ash in your hand.";
+                }
+            },
+            Temple_Door: {
+                [VERBS.LOOK_AT]: "A massive, perfectly smooth metallic door set into the cave wall. It is covered in the same ancient glyphs you saw on the probe in Science Lab 3. In the center is a deep, circular indentation.",
+                [VERBS.USE]: (item) => {
+                    if (item === 'Science Tricorder') return "The tricorder indicates the door is completely dead. It requires a massive surge of localized power to activate the pneumatic seals.";
+                    if (item === 'Type-2 Phaser') return "You fire your phaser at the door. The beam is completely absorbed by the ancient alien alloy. Weapons fire won't open this.";
+                    if (item === 'Raw Energy Crystal') {
+                        // SEAMLESS TRANSITION TO ACT 3
+                        worldState.temple_open = true;
+                        inventory = ['Science Tricorder', 'Type-2 Phaser', 'Raw Energy Crystal'];
+                        currentRoom = 'antechamber';
+                        drawInventory();
+                        drawRoom();
+                        return "SUCCESS: You place the Raw Energy Crystal into the circular indentation on the door. Instantly, the ancient glyphs flare with blinding white light! A deep, subsonic rumble shakes the floor of the cave as the massive metallic doors slowly slide apart, revealing a brightly lit, alien antechamber beyond. Spock steps up beside you: 'Incredible, Lieutenant. An entirely preserved subterranean structure.' Rossi grips his phaser. 'I'll take point, Sir.' You step across the threshold into the unknown...\n\n*** ACT 3 BEGINS ***\n\n(You are now inside the ancient structure.)";
+                    }
+                    return "That won't open the door.";
+                }
+            },
+
+            // === ACT 3 INTERACTIONS ===
+            Path_East: { [VERBS.WALK_TO]: () => goRoom('archives') },
+            Path_West: { [VERBS.WALK_TO]: () => goRoom('conduits') },
+            Path_Core: { [VERBS.WALK_TO]: () => goRoom('central_core') },
+            Path_Antechamber: { [VERBS.WALK_TO]: () => goRoom('antechamber') },
+
+            Custodian_AI: {
+                [VERBS.LOOK_AT]: "A massive, hard-light hologram of a geometric alien entity. It radiates authority and defensive hostility.",
+                [VERBS.TALK_TO]: () => {
+                    if (worldState.ai_appeased) return "'Your logic is sound. You may proceed in peace.'";
+                    startDialogue("The Custodian's voice booms in a translated, metallic echo: 'WARNING. UNAUTHORIZED BIOLOGICALS DETECTED. YOUR VESSEL IN ORBIT HAS BEEN QUARANTINED. HOSTILE INTENT ASSUMED. PREPARE FOR DISINTEGRATION.'", [
+                        { label: "[Aggressive] Disintegrate us and our ship will destroy this facility from orbit!", action: () => "The AI hums loudly. 'THREAT DETECTED. HOSTILITY CONFIRMED. QUARANTINE FIELD STRENGTHENED.' (Spock whispers: 'Lieutenant, aggression is illogical here.')" },
+                        { label: "[Pleading] Please, we mean no harm! We just want to go home!", action: () => "The AI pulses red. 'EMOTIONAL INSTABILITY DETECTED. BIOLOGICALS ARE ERRATIC AND DANGEROUS.' (Rossi grips his phaser tighter)." },
+                        { label: "[Logical] We are explorers driven by empirical discovery. Review our vessel's sensor logs; they contain zero hostile tactical sub-routines.", action: () => {
+                            if (worldState.archives_scanned) {
+                                worldState.ai_appeased = true;
+                                worldState.game_completed = true;
+                                inventory = [];
+                                drawInventory();
+                                drawRoom();
+                                return "SUCCESS: The Custodian pauses, processing the logical structure of your argument based on its own cultural parameters. '...ANALYZING... SENSOR LOGS CONFIRM LACK OF TACTICAL PREPARATION. EMPIRICAL DISCOVERY IS A RECOGNIZED PACIFIST DIRECTIVE.' The blinding pillar of energy in the room suddenly vanishes. The hum of the dampening field dies. Spock checks his tricorder. 'Captain Kirk is hailing us, Lieutenant. The Enterprise is free.' \n\n*** EPILOGUE ***\nBack on the Bridge, Captain Kirk smiles from the center seat. 'A job well done, Lieutenant. You managed to talk down a 10,000-year-old security system without firing a single shot. Mr. Sulu, lay in a course out of this nebula. Warp factor three.'\n\nMASTER EDITION COMPLETE! (YOU WIN)";
+                            }
+                            return "You try to speak logically, but without understanding their culture, your words fall flat. The AI remains unconvinced.";
+                        }}
+                    ]);
+                    return null;
+                }
+            },
+            Core_Door: { [VERBS.LOOK_AT]: "The massive blast door leading to the central core. It is firmly sealed." },
+            Receptacle: {
+                [VERBS.LOOK_AT]: "A circular slot in the wall, perfectly sized for a power source.",
+                [VERBS.USE]: (item) => {
+                    if (item === 'Raw Energy Crystal') {
+                        if (!worldState.relay_fused) return "You slide the crystal into the receptacle. Sparks fly out, and the crystal violently ejects itself! Spock observes, 'The power grid is unstable, Lieutenant. A relay in the West Wing must be repaired before the system can accept the crystal's raw output.'";
+                        worldState.power_restored = true;
+                        inventory.splice(inventory.indexOf('Raw Energy Crystal'), 1);
+                        drawRoom();
+                        return "You slide the crystal into the receptacle. This time, the repaired grid handles the surge perfectly! Golden light floods the Antechamber, and the massive Core Door slides open with a pneumatic hiss.";
+                    }
+                    return "That does not fit in the receptacle.";
+                }
+            },
+            Relay_Panel: {
+                [VERBS.LOOK_AT]: "An exposed junction box. Two thick optical cables are severed, preventing power from reaching the main door.",
+                [VERBS.USE]: (item) => {
+                    if (item === 'Science Tricorder') return "You scan the cables. They are made of a conductive poly-silicate. They need to be melted and fused together to close the circuit.";
+                    if (item === 'Type-2 Phaser') {
+                        if (worldState.phaser_on_stun) return "You fire a stun beam at the cables. It does absolutely nothing.";
+                        worldState.relay_fused = true;
+                        return "You carefully aim your phaser on Maximum Heat at the severed cables. The intense thermal beam melts the poly-silicate. You quickly press the ends together, fusing them into a solid connection. The circuit is closed!";
+                    }
+                    return "You can't fix it with your bare hands. The voltage would be lethal.";
+                }
+            },
+            Dormant_Pillars: { [VERBS.LOOK_AT]: "They appear to be data storage pillars, but without power, they are completely useless." },
+            Holographic_Pillars: {
+                [VERBS.LOOK_AT]: "The pillars are swirling with alien mathematics and historical records.",
+                [VERBS.USE]: (item) => {
+                    if (item === 'Science Tricorder') {
+                        worldState.archives_scanned = true;
+                        addToInventory('Cultural Archive Data');
+                        return "You interface your tricorder with the holographic streams. It takes several minutes for the universal translator to process the syntax. You discover that this civilization operated on a basis of pure, ruthless logic and mathematics. They quarantined the Enterprise because they interpret 'emotion' and 'unpredictability' as a military threat. You save this data to your device.";
+                    }
+                    return "You can't read the alien symbols with your naked eye. You need a translation interface.";
+                }
+            },
+            Field_Generator: {
+                [VERBS.LOOK_AT]: "The dampening field generator. It is heavily shielded.",
+                [VERBS.USE]: (item) => {
+                    if (item === 'Science Tricorder') {
+                        worldState.ai_activated = true;
+                        drawRoom();
+                        return "As you attempt to scan the generator, an automated defense mechanism triggers! A massive, hard-light hologram materializes in the center of the room. The Custodian AI has awakened.";
+                    }
+                    return "You should probably scan it first to see how to shut it down.";
+                }
+            },
+
+            // === SHARED INVENTORY ITEMS ===
+            'Science Tricorder': { 
+                [VERBS.LOOK_AT]: "Your standard Starfleet Science Tricorder. A vital tool for scanning, translation, and analysis.",
+                [VERBS.PICK_UP]: () => {
+                    worldState.tricorder_taken = true;
+                    addToInventory('Science Tricorder');
+                    return "You sling the heavy black strap of the Tricorder over your shoulder.";
+                }
+            },
+            'Type-2 Phaser': { 
+                [VERBS.LOOK_AT]: () => {
+                    let currentSetting = worldState.phaser_on_stun ? 'Stun (Blue)' : 'Maximum Heat (Orange)';
+                    let newSetting = worldState.phaser_on_stun ? 'Maximum Heat (Orange)' : 'Stun (Blue)';
+                    startDialogue(`Your Type-2 Phaser's emitter is currently set to: ${currentSetting}.`, [
+                        { label: `Change setting to ${newSetting}`, action: () => {
+                            worldState.phaser_on_stun = !worldState.phaser_on_stun;
+                            return `You rotate the emitter collar. The phaser is now configured for: ${newSetting}.`;
+                        }},
+                        { label: "Leave as is", action: () => "You leave the phaser setting as it is." }
+                    ]);
+                    return null; 
+                }
+            },
+            'Residue Scan Data': { [VERBS.LOOK_AT]: "Raw tricorder data detailing a strange heavy-metal isotope." },
+            'Bio-Dampener Device': { [VERBS.LOOK_AT]: "A medical device that masks your neural signature from harmful sub-etha radiation." },
+            'Encrypted Probe Data': { [VERBS.LOOK_AT]: "A massive data packet downloaded from the alien probe. Captain Kirk needs to see this." },
+            'Command Authorization': { [VERBS.LOOK_AT]: "An official digital order from Captain Kirk to reroute ship power." },
+            'Raw Energy Crystal': { [VERBS.LOOK_AT]: "The humming crystal you found in the cave moss. It holds a massive charge." },
+            'Cultural Archive Data': { [VERBS.LOOK_AT]: "Translated logs detailing the alien's hyper-logical, emotionless culture." }
+        }
+    }; // END OF WORLD DATABASE
+
+
+    // === GAME ENGINE FUNCTIONS ===
+
+    function goRoom(dest) {
+        currentRoom = dest;
+        let destName = dest.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+        return `Transit complete. You are now at: ${destName}.`;
+    }
+
+    function displayMessage(message) { document.getElementById('message-area').innerText = message || ""; }
+    
+    function addToInventory(item) { 
+        if (!inventory.includes(item)) { inventory.push(item); drawInventory(); } 
+    }
+    
+    function resetActionState() {
+        activeVerb = null;
+        itemToUse = null;
+        document.querySelectorAll('.verb-button').forEach(btn => btn.classList.remove('active-verb'));
+        document.querySelectorAll('#inventory-bar .game-button').forEach(btn => btn.classList.remove('active-item'));
+    }
+    
+    function startDialogue(text, choices) {
+        dialogueMode = { text, choices };
+        drawRoom();
+    }
+
+    function onVerbClick(verb) {
+        if (dialogueMode) return; 
+        if (activeVerb === verb) {
+            resetActionState();
+            displayMessage('Awaiting input...');
+            return;
+        }
+        itemToUse = null;
+        activeVerb = verb;
+        document.querySelectorAll('.verb-button').forEach(btn => btn.classList.remove('active-verb'));
+        const button = Array.from(document.querySelectorAll('.verb-button')).find(btn => btn.dataset.verb === verb);
+        if (button) button.classList.add('active-verb');
+        displayMessage(activeVerb ? `Command: [${verb}]` : 'Awaiting input...');
+    }
+
+    function onObjectClick(objectId) {
+        if (dialogueMode) return;
+        let resultMessage = "Invalid parameter.";
+        const interaction = world.interactions[objectId];
+
+        if (!activeVerb) {
+            if (interaction && interaction[VERBS.LOOK_AT]) {
+                 resultMessage = typeof interaction[VERBS.LOOK_AT] === 'function' ? interaction[VERBS.LOOK_AT]() : interaction[VERBS.LOOK_AT];
+            } else {
+                 resultMessage = `Data output: ${objectId}.`;
+            }
+        } else {
+            if (activeVerb === VERBS.USE && itemToUse) {
+                if (interaction && typeof interaction[VERBS.USE] === 'function') {
+                    resultMessage = interaction[VERBS.USE](itemToUse);
+                } else {
+                    resultMessage = `Incompatible systems: ${itemToUse} & ${objectId}.`;
+                }
+            } else if (activeVerb === VERBS.GIVE && itemToUse) {
+                 if (interaction && typeof interaction[VERBS.GIVE] === 'function') {
+                    resultMessage = interaction[VERBS.GIVE](itemToUse);
+                } else {
+                    resultMessage = `Transfer failed.`;
+                }
+            } else if (interaction && interaction[activeVerb]) {
+                const action = interaction[activeVerb];
+                resultMessage = typeof action === 'function' ? action(itemToUse) : action;
+            }
+        }
+        
+        if (resultMessage) displayMessage(resultMessage);
+        resetActionState();
+        if (!dialogueMode) { drawRoom(); drawInventory(); }
+    }
+
+    function onInventoryClick(itemId, buttonElement) {
+        if (dialogueMode) return;
+        const interaction = world.interactions[itemId];
+
+        // Default "Look At" action if no verb is selected
+        if (!activeVerb) {
+            if (interaction && interaction[VERBS.LOOK_AT]) {
+                const result = typeof interaction[VERBS.LOOK_AT] === 'function' ? interaction[VERBS.LOOK_AT]() : interaction[VERBS.LOOK_AT];
+                if (result) displayMessage(result);
+            } else {
+                displayMessage(`Item: ${itemId}.`);
+            }
+            return;
+        }
+
+        // Handle using an item ON something else
+        if ((activeVerb === VERBS.USE || activeVerb === VERBS.GIVE) && !itemToUse) {
+            itemToUse = itemId;
+            document.querySelectorAll('#inventory-bar .game-button').forEach(btn => btn.classList.remove('active-item'));
+            buttonElement.classList.add('active-item');
+            displayMessage(`Select target for ${itemId}.`);
+            return;
+        }
+        
+        // Handle using an item ON ITSELF or other direct inventory actions
+        if (interaction && typeof interaction[activeVerb] === 'function') {
+            const resultMessage = interaction[activeVerb]();
+            if (resultMessage) displayMessage(resultMessage);
+            resetActionState();
+            drawInventory(); // Redraw in case item changed (like phaser toggle)
+        } else if (interaction && interaction[activeVerb]) {
+             displayMessage(interaction[activeVerb]);
+             resetActionState();
+        } else {
+            displayMessage(`Action unsupported on this item.`);
+            resetActionState();
+        }
+    }
+    
+    function drawRoom() {
+        const roomData = world.rooms[currentRoom];
+        const roomImage = document.getElementById('room-image');
+        roomImage.src = ROOM_IMAGES[currentRoom] || '';
+	const description = (typeof roomData.description === 'function') ? roomData.description() : roomData.description;
+        document.getElementById('room-description').innerText = description;
+        
+        const objectsContainer = document.getElementById('room-objects-container');
+        objectsContainer.innerHTML = '';
+        
+        // Handle Dialogue Trees
+        if (dialogueMode) {
+            displayMessage(dialogueMode.text);
+            document.getElementById('interaction-bar').style.display = 'none';
+            document.getElementById('inventory-container').style.display = 'none';
+            
+            dialogueMode.choices.forEach(choice => {
+                const button = document.createElement('button');
+                button.className = 'game-button';
+                button.innerText = choice.label;
+                button.onclick = () => {
+                    dialogueMode = null; // exit conversation
+                    const result = choice.action();
+                    displayMessage(result || "");
+                    document.getElementById('interaction-bar').style.display = 'block';
+                    document.getElementById('inventory-container').style.display = 'block';
+                    drawRoom();
+                };
+                objectsContainer.appendChild(button);
+            });
+            return;
+        }
+
+        // Normal Room Objects
+        const objects = roomData.getObjects();
+        objects.forEach(obj => {
+            const button = document.createElement('button');
+            button.className = 'game-button';
+            button.innerText = obj.name;
+            button.onclick = () => onObjectClick(obj.id);
+            objectsContainer.appendChild(button);
+        });
+    }
+
+    function drawVerbs() {
+        const verbBar = document.getElementById('verb-bar');
+        verbBar.innerHTML = '';
+        Object.values(VERBS).forEach(verb => {
+            const button = document.createElement('button');
+            button.className = 'game-button verb-button';
+            button.innerText = verb;
+            button.dataset.verb = verb;
+            button.onclick = () => onVerbClick(verb);
+            verbBar.appendChild(button);
+        });
+    }
+
+    function drawInventory() {
+        const inventoryBar = document.getElementById('inventory-bar');
+        inventoryBar.innerHTML = '';
+        inventory.forEach(item => {
+            const button = document.createElement('button');
+            button.className = 'game-button';
+            button.innerText = item;
+            button.onclick = () => onInventoryClick(item, button);
+            inventoryBar.appendChild(button);
+        });
+    }
+
+    function initGame() {
+        drawVerbs();
+        drawRoom();
+        drawInventory();
+	    displayMessage("SYSTEM ALERT: Master Compilation Loaded. Ship-wide Yellow Alert initiated. All specialized personnel report to duty stations.");
+    }
+    
+    document.addEventListener('DOMContentLoaded', initGame);
+</script>
+</body>
+</html>
+
